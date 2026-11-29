@@ -85,7 +85,8 @@ const ensureWorker = () => {
         swReady = withTimeout((async () => {
             if (!('serviceWorker' in navigator)) throw new Error('This browser cannot play Telegram videos');
             navigator.serviceWorker.addEventListener('message', onWorkerMessage);
-            await navigator.serviceWorker.register('/tg-sw.js');
+            // don't await: a stuck register job must not block an already active worker
+            navigator.serviceWorker.register('/tg-sw.js').catch(() => {});
             const reg = await navigator.serviceWorker.ready;
             if (!navigator.serviceWorker.controller) {
                 const claimed = new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
