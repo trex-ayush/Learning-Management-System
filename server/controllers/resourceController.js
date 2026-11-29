@@ -5,18 +5,28 @@ const Course = require('../models/Course');
 const Progress = require('../models/Progress');
 const CourseTeacher = require('../models/CourseTeacher');
 
+// Course / section / lecture linking fields from a request body
+const buildLinkFields = ({ linkedType, sectionId, lectureId }) => ({
+    linkedType: linkedType || 'course',
+    sectionId: linkedType === 'section' || linkedType === 'lecture' ? (sectionId || null) : null,
+    lectureId: linkedType === 'lecture' ? (lectureId || null) : null
+});
+
+// File fields for an uploaded multer file
+const buildFileFields = (file) => ({
+    fileType: file.mimetype.startsWith('image/') ? 'image' : file.mimetype === 'application/pdf' ? 'pdf' : 'document',
+    fileData: file.buffer.toString('base64'),
+    mimeType: file.mimetype,
+    fileName: file.originalname,
+    fileSize: file.size
+});
+
 // @desc    Upload a resource (teacher or student)
 // @route   POST /api/resources/:courseId
 const uploadResource = asyncHandler(async (req, res) => {
     const { courseId } = req.params;
-    const { title, description, url, linkedType, sectionId, lectureId } = req.body;
-
-    // Build linking fields
-    const linkFields = {
-        linkedType: linkedType || 'course',
-        sectionId: linkedType === 'section' || linkedType === 'lecture' ? (sectionId || null) : null,
-        lectureId: linkedType === 'lecture' ? (lectureId || null) : null
-    };
+    const { title, description, url } = req.body;
+    const linkFields = buildLinkFields(req.body);
 
     const course = await Course.findById(courseId);
     if (!course) {
@@ -67,21 +77,12 @@ const uploadResource = asyncHandler(async (req, res) => {
         throw new Error('Please upload a file or provide a URL');
     }
 
-    const file = req.file;
-    let fileType = 'document';
-    if (file.mimetype.startsWith('image/')) fileType = 'image';
-    else if (file.mimetype === 'application/pdf') fileType = 'pdf';
-
     const resource = await Resource.create({
         course: courseId,
         uploadedBy: req.user.id,
-        title: title || file.originalname,
+        title: title || req.file.originalname,
         description: description || '',
-        fileType,
-        fileData: file.buffer.toString('base64'),
-        mimeType: file.mimetype,
-        fileName: file.originalname,
-        fileSize: file.size,
+        ...buildFileFields(req.file),
         uploaderRole,
         ...linkFields
     });
@@ -292,7 +293,7 @@ const getCourseResourceCounts = asyncHandler(async (req, res) => {
 // @route   PUT /api/resources/:courseId/:resourceId
 const updateResource = asyncHandler(async (req, res) => {
     const { courseId, resourceId } = req.params;
-    const { title, description } = req.body;
+    const { title, description, url, linkedType } = req.body;
 
     const course = await Course.findById(courseId);
     if (!course) {
@@ -320,12 +321,19 @@ const updateResource = asyncHandler(async (req, res) => {
     resource.title = title || resource.title;
     resource.description = description !== undefined ? description : resource.description;
 
+    // Links can change URL, files can be replaced; the type (link vs file) stays
+    if (resource.fileType === 'link' && url) resource.url = url;
+    if (resource.fileType !== 'link' && req.file) Object.assign(resource, buildFileFields(req.file));
+    if (linkedType) Object.assign(resource, buildLinkFields(req.body));
+
     await resource.save();
 
-    // Populate uploadedBy so frontend can maintain the state properly
+    // Populate uploadedBy so frontend can maintain the state properly; never send file bytes back
     await resource.populate('uploadedBy', 'name email');
+    const response = resource.toObject();
+    delete response.fileData;
 
-    res.json({ resource, message: 'Resource updated successfully' });
+    res.json({ resource: response, message: 'Resource updated successfully' });
 });
 
 // @desc    View a resource file inline (for in-app viewing)

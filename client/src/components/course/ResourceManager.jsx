@@ -25,6 +25,43 @@ const formatFileSize = (bytes) => {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 };
 
+const FILE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.ppt,.pptx,.txt,.csv,.xls,.xlsx';
+const PICKER_SELECT = 'px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500 transition cursor-pointer';
+
+// Course / section / lecture picker, shared by the add and edit forms
+const LinkPicker = ({ sections, type, sectionId, lectureId, onChange }) => {
+    const lectures = sections.find(s => s._id === sectionId)?.lectures || [];
+    return (
+        <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-100 dark:border-zinc-800/60">
+            <div className="flex items-center gap-1.5 shrink-0">
+                <FaPaperclip size={12} className="text-zinc-400" />
+                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">Link to:</span>
+            </div>
+            <select value={type} onChange={(e) => onChange({ type: e.target.value, sectionId: '', lectureId: '' })} className={PICKER_SELECT}>
+                <option value="course">Entire Course</option>
+                <option value="section">Specific Section</option>
+                <option value="lecture">Specific Lecture</option>
+            </select>
+            {(type === 'section' || type === 'lecture') && (
+                <select value={sectionId} onChange={(e) => onChange({ type, sectionId: e.target.value, lectureId: '' })} className={`${PICKER_SELECT} min-w-[140px]`}>
+                    <option value="">Select Section...</option>
+                    {sections.map(s => (
+                        <option key={s._id} value={s._id}>{s.title}</option>
+                    ))}
+                </select>
+            )}
+            {type === 'lecture' && sectionId && lectures.length > 0 && (
+                <select value={lectureId} onChange={(e) => onChange({ type, sectionId, lectureId: e.target.value })} className={`${PICKER_SELECT} min-w-[140px]`}>
+                    <option value="">Select Lecture...</option>
+                    {lectures.map(l => (
+                        <option key={l._id} value={l._id}>{l.title}</option>
+                    ))}
+                </select>
+            )}
+        </div>
+    );
+};
+
 const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections = [] }) => {
     const [resources, setResources] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -46,6 +83,10 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
     const [editingResourceId, setEditingResourceId] = useState(null);
     const [editTitle, setEditTitle] = useState('');
     const [editDesc, setEditDesc] = useState('');
+    const [editUrl, setEditUrl] = useState('');
+    const [editFile, setEditFile] = useState(null);
+    const [editLink, setEditLink] = useState({ type: 'course', sectionId: '', lectureId: '' });
+    const [savingEdit, setSavingEdit] = useState(false);
 
     // Linking state
     const [linkedType, setLinkedType] = useState('course');
@@ -56,10 +97,6 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
     const [viewingResource, setViewingResource] = useState(null);
     const [viewTextContent, setViewTextContent] = useState(null);
     const [viewUrl, setViewUrl] = useState(null);
-
-    // Build flat lectures for selected section
-    const selectedSection = sections.find(s => s._id === selectedSectionId);
-    const lecturesForSection = selectedSection?.lectures || [];
 
     // Build a lookup map for section/lecture names
     const sectionMap = {};
@@ -153,17 +190,46 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
         }
     };
 
-    const handleSaveEdit = async (resourceId) => {
+    const startEdit = (resource) => {
+        setEditingResourceId(resource._id);
+        setEditTitle(resource.title || resource.fileName || '');
+        setEditDesc(resource.description || '');
+        setEditUrl(resource.url || '');
+        setEditFile(null);
+        setEditLink({
+            type: resource.linkedType || 'course',
+            sectionId: resource.sectionId || '',
+            lectureId: resource.lectureId?._id || resource.lectureId || '',
+        });
+    };
+
+    const handleSaveEdit = async (resource) => {
+        const isLink = resource.fileType === 'link';
+        if (editLink.type !== 'course' && !editLink.sectionId) return showError('Please select a section');
+        if (editLink.type === 'lecture' && !editLink.lectureId) return showError('Please select a lecture');
+        if (isLink && !editUrl.trim()) return showError('Please enter a URL');
+
+        const form = new FormData();
+        form.append('title', editTitle);
+        form.append('description', editDesc);
+        form.append('linkedType', editLink.type);
+        if (editLink.sectionId) form.append('sectionId', editLink.sectionId);
+        if (editLink.lectureId) form.append('lectureId', editLink.lectureId);
+        if (isLink) form.append('url', editUrl.trim());
+        if (editFile) form.append('file', editFile);
+
+        setSavingEdit(true);
         try {
-            const res = await api.put(`/resources/${courseId}/${resourceId}`, {
-                title: editTitle,
-                description: editDesc
+            const res = await api.put(`/resources/${courseId}/${resource._id}`, form, {
+                headers: { 'Content-Type': 'multipart/form-data' }
             });
-            setResources(prev => prev.map(r => r._id === resourceId ? res.data.resource : r));
+            setResources(prev => prev.map(r => r._id === resource._id ? res.data.resource : r));
             setEditingResourceId(null);
             showSuccess('Resource updated');
         } catch (err) {
             showError(err, 'Update failed');
+        } finally {
+            setSavingEdit(false);
         }
     };
 
@@ -447,47 +513,13 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
 
                         {/* Link To selector - only show when sections are available */}
                         {sections.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-100 dark:border-zinc-800/60">
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                    <FaPaperclip size={12} className="text-zinc-400" />
-                                    <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300">Link to:</span>
-                                </div>
-                                <select
-                                    value={linkedType}
-                                    onChange={(e) => { setLinkedType(e.target.value); setSelectedSectionId(''); setSelectedLectureId(''); }}
-                                    className="px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500 transition cursor-pointer"
-                                >
-                                    <option value="course">Entire Course</option>
-                                    <option value="section">Specific Section</option>
-                                    <option value="lecture">Specific Lecture</option>
-                                </select>
-
-                                {(linkedType === 'section' || linkedType === 'lecture') && (
-                                    <select
-                                        value={selectedSectionId}
-                                        onChange={(e) => { setSelectedSectionId(e.target.value); setSelectedLectureId(''); }}
-                                        className="px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500 transition cursor-pointer min-w-[140px]"
-                                    >
-                                        <option value="">Select Section...</option>
-                                        {sections.map(s => (
-                                            <option key={s._id} value={s._id}>{s.title}</option>
-                                        ))}
-                                    </select>
-                                )}
-
-                                {linkedType === 'lecture' && selectedSectionId && lecturesForSection.length > 0 && (
-                                    <select
-                                        value={selectedLectureId}
-                                        onChange={(e) => setSelectedLectureId(e.target.value)}
-                                        className="px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500 transition cursor-pointer min-w-[140px]"
-                                    >
-                                        <option value="">Select Lecture...</option>
-                                        {lecturesForSection.map(l => (
-                                            <option key={l._id} value={l._id}>{l.title}</option>
-                                        ))}
-                                    </select>
-                                )}
-                            </div>
+                            <LinkPicker
+                                sections={sections}
+                                type={linkedType}
+                                sectionId={selectedSectionId}
+                                lectureId={selectedLectureId}
+                                onChange={({ type, sectionId, lectureId }) => { setLinkedType(type); setSelectedSectionId(sectionId); setSelectedLectureId(lectureId); }}
+                            />
                         )}
 
                         {/* File/Link Input & Submit */}
@@ -498,7 +530,7 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
                                         ref={fileInputRef}
                                         type="file"
                                         onChange={(e) => setUploadFile(e.target.files[0])}
-                                        accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.ppt,.pptx,.txt,.csv,.xls,.xlsx"
+                                        accept={FILE_ACCEPT}
                                         className="w-full text-sm text-zinc-600 dark:text-zinc-400 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-blue-50 dark:file:bg-blue-500/10 file:text-blue-600 dark:file:text-blue-400 hover:file:bg-blue-100 dark:hover:file:bg-blue-500/20 file:cursor-pointer cursor-pointer transition border border-zinc-200 dark:border-zinc-700/80 rounded-lg bg-zinc-50 dark:bg-zinc-800/40 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500"
                                     />
                                 ) : (
@@ -605,9 +637,37 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
                                                         rows={2}
                                                         className="w-full px-3 py-2 text-xs border border-zinc-200 dark:border-zinc-700/80 rounded-lg bg-zinc-50 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none transition"
                                                     />
+                                                    {resource.fileType === 'link' ? (
+                                                        <input
+                                                            type="url"
+                                                            value={editUrl}
+                                                            onChange={e => setEditUrl(e.target.value)}
+                                                            placeholder="https://..."
+                                                            className="w-full px-3 py-2 text-xs border border-zinc-200 dark:border-zinc-700/80 rounded-lg bg-zinc-50 dark:bg-zinc-800/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                                                        />
+                                                    ) : (
+                                                        <label className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                                                            Replace file (optional) · current: {resource.fileName}
+                                                            <input
+                                                                type="file"
+                                                                accept={FILE_ACCEPT}
+                                                                onChange={e => setEditFile(e.target.files[0] || null)}
+                                                                className="mt-1 w-full text-xs text-zinc-600 dark:text-zinc-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-medium file:bg-blue-50 dark:file:bg-blue-500/10 file:text-blue-600 dark:file:text-blue-400 hover:file:bg-blue-100 dark:hover:file:bg-blue-500/20 file:cursor-pointer cursor-pointer border border-zinc-200 dark:border-zinc-700/80 rounded-lg bg-zinc-50 dark:bg-zinc-800/40"
+                                                            />
+                                                        </label>
+                                                    )}
+                                                    {sections.length > 0 && (
+                                                        <LinkPicker
+                                                            sections={sections}
+                                                            type={editLink.type}
+                                                            sectionId={editLink.sectionId}
+                                                            lectureId={editLink.lectureId}
+                                                            onChange={setEditLink}
+                                                        />
+                                                    )}
                                                 </div>
                                                 <div className="flex flex-row md:flex-col gap-2 shrink-0 md:w-24 justify-end md:justify-start md:pt-1 pl-3 md:pl-0 border-t md:border-t-0 border-zinc-100 dark:border-zinc-800 pt-3">
-                                                    <button onClick={() => handleSaveEdit(resource._id)} className="flex-1 md:flex-none px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium rounded-lg shadow-sm transition text-center">Save</button>
+                                                    <button onClick={() => handleSaveEdit(resource)} disabled={savingEdit} className="flex-1 md:flex-none px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-[11px] font-medium rounded-lg shadow-sm transition text-center">{savingEdit ? 'Saving...' : 'Save'}</button>
                                                     <button onClick={() => setEditingResourceId(null)} className="flex-1 md:flex-none px-4 py-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-[11px] font-semibold rounded-lg transition-colors text-center border border-transparent dark:border-zinc-700/50">Cancel</button>
                                                 </div>
                                             </div>
@@ -642,7 +702,8 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
                                 </div>
 
                                 {/* Actions */}
-                                <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                                {/* Hover-to-reveal only where hover exists; always visible on touch screens */}
+                                <div className="flex items-center gap-1 shrink-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition-opacity">
                                     {/* View button (for PDFs and images) */}
                                     {canView && (
                                         <button
@@ -663,11 +724,7 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
                                     {(isTeacherUser || (userId && resource.uploadedBy?._id === userId)) && (
                                         <>
                                             <button
-                                                onClick={() => {
-                                                    setEditingResourceId(resource._id);
-                                                    setEditTitle(resource.title || resource.fileName || '');
-                                                    setEditDesc(resource.description || '');
-                                                }}
+                                                onClick={() => startEdit(resource)}
                                                 className="p-2 text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors"
                                                 title="Edit"
                                             >

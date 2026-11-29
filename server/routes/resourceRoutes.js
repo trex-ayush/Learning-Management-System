@@ -54,7 +54,7 @@ router.get('/:courseId', protect, getResources);
 router.post('/:courseId', protect, upload.single('file'), uploadResource);
 router.get('/:courseId/:resourceId/download', protect, downloadResource);
 router.get('/:courseId/:resourceId/view', protect, viewResource);
-router.put('/:courseId/:resourceId', protect, updateResource);
+router.put('/:courseId/:resourceId', protect, upload.single('file'), updateResource);
 router.delete('/:courseId/:resourceId', protect, deleteResource);
 
 module.exports = router;
