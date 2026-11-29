@@ -7,6 +7,7 @@ export const isTelegramVideo = (url) => /t\.me\/c\/\d+\/\d+/.test(url || '');
 const TelegramVideo = ({ lectureId, url }) => {
     const [src, setSrc] = useState('');
     const [error, setError] = useState('');
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
@@ -17,25 +18,40 @@ const TelegramVideo = ({ lectureId, url }) => {
                 api.get(`/courses/lectures/${lectureId}/telegram`),
                 import('../../lib/telegramPlayer'), // GramJS is large, load it only here
             ]);
-            const videoSrc = await prepareTelegramVideo(data);
+            // one silent retry with a fresh connection before showing an error
+            const videoSrc = await prepareTelegramVideo(data).catch(() => prepareTelegramVideo(data));
             if (!cancelled) setSrc(videoSrc);
         })().catch(() => !cancelled && setError('Could not load this video'));
         return () => { cancelled = true; };
-    }, [lectureId]);
+    }, [lectureId, attempt]);
 
     if (error || !src) {
         return (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-900 text-zinc-400 text-sm">
                 <span>{error || 'Connecting to Telegram...'}</span>
                 {error && (
-                    <a href={url} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300 font-medium">
-                        Open in Telegram
-                    </a>
+                    <div className="flex items-center gap-4">
+                        <button type="button" onClick={() => setAttempt((a) => a + 1)} className="text-white font-medium hover:text-zinc-200">
+                            Try again
+                        </button>
+                        <a href={url} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300 font-medium">
+                            Open in Telegram
+                        </a>
+                    </div>
                 )}
             </div>
         );
     }
-    return <video key={src} src={src} controls preload="metadata" className="w-full h-full bg-black" />;
+    return (
+        <video
+            key={src}
+            src={src}
+            controls
+            preload="metadata"
+            onError={() => setError('Could not load this video')}
+            className="w-full h-full bg-black"
+        />
+    );
 };
 
 export default TelegramVideo;

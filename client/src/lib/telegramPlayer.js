@@ -11,9 +11,12 @@ const docs = new Map();
 let clientPromise;
 let swReady;
 
+// Fails instead of leaving the player on "Connecting" forever
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error(msg)), ms))]);
+
 const getClient = (cfg) => {
     if (!clientPromise) {
-        clientPromise = (async () => {
+        clientPromise = withTimeout((async () => {
             const session = new StringSession(cfg.session);
             // Browsers need Telegram's TLS web hostnames, not the raw DC IP a Node session stores
             session.setDC(session.dcId, `${DC_HOST[session.dcId - 1]}.web.telegram.org`, 443);
@@ -21,7 +24,7 @@ const getClient = (cfg) => {
             client.setLogLevel('error');
             await client.connect();
             return client;
-        })().catch((err) => { clientPromise = null; throw err; });
+        })(), 20000, 'Telegram did not connect').catch((err) => { clientPromise = null; throw err; });
     }
     return clientPromise;
 };
@@ -79,15 +82,17 @@ const onWorkerMessage = async (ev) => {
 
 const ensureWorker = () => {
     if (!swReady) {
-        swReady = (async () => {
+        swReady = withTimeout((async () => {
             if (!('serviceWorker' in navigator)) throw new Error('This browser cannot play Telegram videos');
             navigator.serviceWorker.addEventListener('message', onWorkerMessage);
             await navigator.serviceWorker.register('/tg-sw.js');
-            await navigator.serviceWorker.ready;
+            const reg = await navigator.serviceWorker.ready;
             if (!navigator.serviceWorker.controller) {
-                await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+                const claimed = new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+                reg.active?.postMessage('claim'); // hard refresh loads the page without the worker
+                await claimed;
             }
-        })().catch((err) => { swReady = null; throw err; });
+        })(), 10000, 'Video worker did not start').catch((err) => { swReady = null; throw err; });
     }
     return swReady;
 };

@@ -4,10 +4,13 @@ const MAX = 1024 * 1024;
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// Pages loaded without the worker (hard refresh) ask to be taken over
+self.addEventListener('message', (e) => { if (e.data === 'claim') e.waitUntil(self.clients.claim()); });
 
 const ask = (client, data) => new Promise((resolve) => {
     const ch = new MessageChannel();
-    ch.port1.onmessage = (ev) => resolve(ev.data);
+    const timer = setTimeout(() => resolve({ error: 'Page did not answer' }), 30000);
+    ch.port1.onmessage = (ev) => { clearTimeout(timer); resolve(ev.data); };
     client.postMessage(data, [ch.port2]);
 });
 
