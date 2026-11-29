@@ -1082,7 +1082,14 @@ const CourseView = () => {
                                                                 <Icon size={18} />
                                                             </div>
                                                             <div className="flex-1 min-w-0">
-                                                                <h4 className="text-sm font-medium text-zinc-800 dark:text-white truncate">{resource.title}</h4>
+                                                                <div className="flex items-center gap-2 min-w-0">
+                                                                    <h4 className="text-sm font-medium text-zinc-800 dark:text-white truncate">{resource.title}</h4>
+                                                                    {resource.linkedType !== 'lecture' && (
+                                                                        <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 shrink-0">
+                                                                            {resource.linkedType === 'section' ? 'Section' : 'Course'}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                                 {resource.description && (
                                                                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 line-clamp-2"><LinkifiedText text={resource.description} /></p>
                                                                 )}

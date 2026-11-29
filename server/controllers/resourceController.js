@@ -245,10 +245,18 @@ const getResourcesByLecture = asyncHandler(async (req, res) => {
         }
     }
 
-    const resources = await Resource.find({ course: courseId, lectureId: lectureId, linkedType: 'lecture' })
+    // Lecture's own resources, then its section's, then course-wide (null = saved before linking existed)
+    const section = course.sections.find((s) => s.lectures.some((l) => l.toString() === lectureId));
+    const linked = [{ linkedType: 'lecture', lectureId }, { linkedType: { $in: ['course', null] } }];
+    if (section) linked.push({ linkedType: 'section', sectionId: section._id.toString() });
+
+    const resources = await Resource.find({ course: courseId, $or: linked })
         .select('-fileData')
         .populate('uploadedBy', 'name email')
         .sort({ createdAt: -1 });
+
+    const order = { lecture: 0, section: 1 };
+    resources.sort((a, b) => (order[a.linkedType] ?? 2) - (order[b.linkedType] ?? 2));
 
     res.json({ resources });
 });
@@ -258,16 +266,23 @@ const getResourcesByLecture = asyncHandler(async (req, res) => {
 const getCourseResourceCounts = asyncHandler(async (req, res) => {
     const { courseId } = req.params;
 
-    // Use aggregation to group by lectureId and count
+    const course = await Course.findById(courseId).select('sections');
     const countsResult = await Resource.aggregate([
-        { $match: { course: new mongoose.Types.ObjectId(courseId), linkedType: 'lecture', lectureId: { $ne: null } } },
-        { $group: { _id: '$lectureId', count: { $sum: 1 } } }
+        { $match: { course: new mongoose.Types.ObjectId(courseId), linkedType: { $in: ['lecture', 'section'] } } },
+        { $group: { _id: { type: '$linkedType', lectureId: '$lectureId', sectionId: '$sectionId' }, count: { $sum: 1 } } }
     ]);
 
-    // Format into a map object { "lectureId1": 2, "lectureId2": 1 }
+    // { "lectureId1": 2, ... }; section resources count toward every lecture in that section
     const countsMap = {};
-    countsResult.forEach(item => {
-        if (item._id) countsMap[item._id.toString()] = item.count;
+    const sectionCounts = {};
+    const add = (map, key, n) => { map[key] = (map[key] || 0) + n; };
+    countsResult.forEach(({ _id, count }) => {
+        if (_id.type === 'lecture' && _id.lectureId) add(countsMap, _id.lectureId.toString(), count);
+        if (_id.type === 'section' && _id.sectionId) add(sectionCounts, _id.sectionId, count);
+    });
+    course?.sections.forEach((s) => {
+        const n = sectionCounts[s._id.toString()];
+        if (n) s.lectures.forEach((l) => add(countsMap, l.toString(), n));
     });
 
     res.json({ counts: countsMap });
