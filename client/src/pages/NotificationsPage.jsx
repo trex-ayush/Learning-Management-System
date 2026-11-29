@@ -5,6 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { FaBell, FaCheck, FaCheckDouble, FaRobot, FaBullhorn, FaBook, FaClipboardList, FaClock, FaTrophy, FaPaperPlane, FaTrash, FaArrowLeft } from 'react-icons/fa';
 import api from '../api/axios';
 import Pagination from '../components/ui/Pagination';
+import MultiSelectFilter from '../components/ui/MultiSelectFilter';
+import { EMPTY_FILTER, isFilterActive, matchesFilter } from '../utils/filters';
 
 const typeConfig = {
     new_content: { icon: FaBook, color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/30', label: 'New Content' },
@@ -28,7 +30,7 @@ const NotificationsPage = () => {
     const [loading, setLoading] = useState(true);
     const [page, setPage] = useState(1);
     const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
-    const [filter, setFilter] = useState('all');
+    const [statusFilter, setStatusFilter] = useState(EMPTY_FILTER);
     const limit = 15;
 
     const fetchNotifications = async (p = 1) => {
@@ -89,8 +91,14 @@ const NotificationsPage = () => {
         return new Date(date).toLocaleDateString();
     };
 
-    const filtered = filter === 'unread' ? notifications.filter(n => !n.read) : notifications;
+    const readStatus = (n) => (n.read ? 'read' : 'unread');
+    const filtered = notifications.filter(n => matchesFilter(readStatus(n), statusFilter));
     const unreadCount = notifications.filter(n => !n.read).length;
+    const statusOptions = [
+        { value: 'unread', label: 'Unread', color: '#3b82f6', count: unreadCount },
+        { value: 'read', label: 'Read', color: '#a1a1aa', count: notifications.length - unreadCount },
+    ];
+    const filtering = isFilterActive(statusFilter);
 
     return (
         <div className="min-h-[calc(100vh-64px)] bg-zinc-50 dark:bg-zinc-950 transition-colors">
@@ -116,19 +124,9 @@ const NotificationsPage = () => {
                     )}
                 </div>
 
-                {/* Filter Tabs */}
-                <div className="flex items-center gap-1 mb-5 border-b border-zinc-200 dark:border-zinc-800">
-                    {[{ v: 'all', l: 'All' }, { v: 'unread', l: `Unread${unreadCount > 0 ? ` (${unreadCount})` : ''}` }].map(f => (
-                        <button
-                            key={f.v}
-                            onClick={() => setFilter(f.v)}
-                            className={`px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${filter === f.v
-                                ? 'border-zinc-900 dark:border-white text-zinc-900 dark:text-white'
-                                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'}`}
-                        >
-                            {f.l}
-                        </button>
-                    ))}
+                {/* Filter */}
+                <div className="flex items-center mb-5">
+                    <MultiSelectFilter className="w-full sm:w-52" placeholder="All notifications" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
                 </div>
 
                 {/* List */}
@@ -142,9 +140,9 @@ const NotificationsPage = () => {
                             <FaBell className="text-zinc-300 dark:text-zinc-600" size={24} />
                         </div>
                         <h3 className="text-sm font-medium text-zinc-900 dark:text-white mb-1">
-                            {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
+                            {filtering ? 'No notifications match this filter' : 'No notifications yet'}
                         </h3>
-                        <p className="text-xs text-zinc-400">{filter === 'unread' ? 'You\'re all caught up!' : 'Notifications from your courses will appear here'}</p>
+                        <p className="text-xs text-zinc-400">{filtering ? 'Try a different filter.' : 'Notifications from your courses will appear here'}</p>
                     </div>
                 ) : (
                     <div className="space-y-2">

@@ -7,6 +7,7 @@ const {
     createPayout,
     getPayouts,
     getAllUsers,
+    searchUsers,
     warnUser,
     removeWarning,
     setMaxWarnings,
@@ -27,6 +28,7 @@ router.get('/payouts', protect, admin, getPayouts);
 
 // User management
 router.get('/users', protect, admin, getAllUsers);
+router.get('/users/search', protect, admin, searchUsers);
 router.post('/users/:id/warn', protect, admin, warnUser);
 router.delete('/users/:id/warnings/:index', protect, admin, removeWarning);
 router.post('/users/:id/max-warnings', protect, admin, setMaxWarnings);

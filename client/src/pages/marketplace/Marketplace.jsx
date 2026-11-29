@@ -4,6 +4,8 @@ import { FaSearch, FaFilter, FaTimes, FaChevronDown, FaBookOpen } from 'react-ic
 import api from '../../api/axios';
 import CourseCard from '../../components/ui/CourseCard';
 import { showError } from '../../utils/toast';
+import MultiSelectFilter from '../../components/ui/MultiSelectFilter';
+import { EMPTY_FILTER, filterParams } from '../../utils/filters';
 
 const Marketplace = () => {
     const [searchParams, setSearchParams] = useSearchParams();
@@ -17,10 +19,16 @@ const Marketplace = () => {
         total: 0
     });
 
+    // ?name=a,b (included) + ?name_ex=c (excluded)
+    const readFilter = (name) => {
+        const split = (s) => (s ? s.split(',').filter(Boolean) : []);
+        return { included: split(searchParams.get(name)), excluded: split(searchParams.get(`${name}_ex`)) };
+    };
+
     // Filter states
     const [filters, setFilters] = useState({
-        category: searchParams.get('category') || '',
-        level: searchParams.get('level') || '',
+        category: readFilter('category'),
+        level: readFilter('level'),
         minPrice: searchParams.get('minPrice') || '',
         maxPrice: searchParams.get('maxPrice') || '',
         minRating: searchParams.get('minRating') || '',
@@ -61,8 +69,8 @@ const Marketplace = () => {
             let endpoint = '/marketplace';
             let params = {
                 page: searchParams.get('page') || 1,
-                category: searchParams.get('category') || '',
-                level: searchParams.get('level') || '',
+                ...filterParams('category', readFilter('category')),
+                ...filterParams('level', readFilter('level')),
                 minPrice: searchParams.get('minPrice') || '',
                 maxPrice: searchParams.get('maxPrice') || '',
                 minRating: searchParams.get('minRating') || '',
@@ -99,8 +107,8 @@ const Marketplace = () => {
     const applyFilters = () => {
         const newParams = new URLSearchParams();
         if (searchQuery.trim()) newParams.set('q', searchQuery.trim());
-        if (filters.category) newParams.set('category', filters.category);
-        if (filters.level) newParams.set('level', filters.level);
+        Object.entries({ ...filterParams('category', filters.category), ...filterParams('level', filters.level) })
+            .forEach(([k, v]) => newParams.set(k, v));
         if (filters.minPrice) newParams.set('minPrice', filters.minPrice);
         if (filters.maxPrice) newParams.set('maxPrice', filters.maxPrice);
         if (filters.minRating) newParams.set('minRating', filters.minRating);
@@ -112,8 +120,8 @@ const Marketplace = () => {
 
     const clearFilters = () => {
         setFilters({
-            category: '',
-            level: '',
+            category: EMPTY_FILTER,
+            level: EMPTY_FILTER,
             minPrice: '',
             maxPrice: '',
             minRating: '',
@@ -123,7 +131,7 @@ const Marketplace = () => {
         setSearchParams({});
     };
 
-    const hasActiveFilters = searchParams.get('category') || searchParams.get('level') ||
+    const hasActiveFilters = ['category', 'category_ex', 'level', 'level_ex'].some((k) => searchParams.get(k)) ||
         searchParams.get('minPrice') || searchParams.get('maxPrice') || searchParams.get('minRating');
 
     return (
@@ -186,16 +194,13 @@ const Marketplace = () => {
                                 <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-2">
                                     Category
                                 </label>
-                                <select
+                                <MultiSelectFilter
+                                    placeholder="All categories"
+                                    searchPlaceholder="Search categories…"
+                                    options={categories.map(cat => ({ value: cat, label: cat }))}
                                     value={filters.category}
-                                    onChange={(e) => setFilters({ ...filters, category: e.target.value })}
-                                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded-lg focus:outline-none focus:border-blue-500"
-                                >
-                                    <option value="">All Categories</option>
-                                    {categories.map(cat => (
-                                        <option key={cat} value={cat}>{cat}</option>
-                                    ))}
-                                </select>
+                                    onChange={(f) => setFilters({ ...filters, category: f })}
+                                />
                             </div>
 
                             {/* Level */}
@@ -203,16 +208,12 @@ const Marketplace = () => {
                                 <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-2">
                                     Level
                                 </label>
-                                <select
+                                <MultiSelectFilter
+                                    placeholder="All levels"
+                                    options={levels.map(level => ({ value: level, label: level }))}
                                     value={filters.level}
-                                    onChange={(e) => setFilters({ ...filters, level: e.target.value })}
-                                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 rounded-lg focus:outline-none focus:border-blue-500"
-                                >
-                                    <option value="">All Levels</option>
-                                    {levels.map(level => (
-                                        <option key={level} value={level}>{level}</option>
-                                    ))}
-                                </select>
+                                    onChange={(f) => setFilters({ ...filters, level: f })}
+                                />
                             </div>
 
                             {/* Price Range */}

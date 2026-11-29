@@ -6,6 +6,14 @@ import ExpandableText from '../ui/ExpandableText';
 import Pagination from '../ui/Pagination';
 import { showSuccess, showError } from '../../utils/toast';
 import api from '../../api/axios';
+import MultiSelectFilter from '../ui/MultiSelectFilter';
+import { EMPTY_FILTER, isFilterActive, matchesFilter } from '../../utils/filters';
+
+const PRIORITY_OPTIONS = [
+    { value: 'urgent', label: 'Urgent', color: '#ef4444' },
+    { value: 'important', label: 'Important', color: '#f59e0b' },
+    { value: 'normal', label: 'Normal', color: '#71717a' },
+];
 
 const BroadcastList = ({
     courseId,
@@ -28,7 +36,7 @@ const BroadcastList = ({
 
     // Filter state
     const [searchQuery, setSearchQuery] = useState('');
-    const [priorityFilter, setPriorityFilter] = useState('all');
+    const [priorityFilter, setPriorityFilter] = useState(EMPTY_FILTER);
 
     // Filter broadcasts
     const filteredBroadcasts = useMemo(() => {
@@ -40,19 +48,19 @@ const BroadcastList = ({
                 broadcast.createdBy?.name?.toLowerCase().includes(searchQuery.toLowerCase());
 
             // Priority filter
-            const matchesPriority = priorityFilter === 'all' || broadcast.priority === priorityFilter;
+            const matchesPriority = matchesFilter(broadcast.priority, priorityFilter);
 
             return matchesSearch && matchesPriority;
         });
     }, [broadcasts, searchQuery, priorityFilter]);
 
     // Check if filters are active
-    const hasActiveFilters = searchQuery !== '' || priorityFilter !== 'all';
+    const hasActiveFilters = searchQuery !== '' || isFilterActive(priorityFilter);
 
     // Clear all filters
     const clearFilters = () => {
         setSearchQuery('');
-        setPriorityFilter('all');
+        setPriorityFilter(EMPTY_FILTER);
     };
 
     // Create broadcast
@@ -172,17 +180,13 @@ const BroadcastList = ({
                         />
                     </div>
 
-                    {/* Priority Filter */}
-                    <select
+                    <MultiSelectFilter
+                        className="w-44 shrink-0"
+                        placeholder="All priorities"
+                        options={PRIORITY_OPTIONS}
                         value={priorityFilter}
-                        onChange={(e) => setPriorityFilter(e.target.value)}
-                        className="text-sm px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 dark:focus:border-blue-500 transition"
-                    >
-                        <option value="all">All</option>
-                        <option value="urgent">Urgent</option>
-                        <option value="important">Important</option>
-                        <option value="normal">Normal</option>
-                    </select>
+                        onChange={setPriorityFilter}
+                    />
 
                     {/* Clear filters */}
                     {hasActiveFilters && (

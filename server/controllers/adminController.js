@@ -253,6 +253,25 @@ const getAllUsers = asyncHandler(async (req, res) => {
     res.status(200).json(users);
 });
 
+// @desc    Search users for pickers: matches name or email, returns at most 20 (never the whole collection)
+// @route   GET /api/admin/users/search?q=&ids=a,b
+// @access  Private/Admin
+const searchUsers = asyncHandler(async (req, res) => {
+    const LIMIT = 20;
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    const ids = String(req.query.ids || '').split(',').filter((id) => /^[a-f0-9]{24}$/i.test(id)).slice(0, 100);
+
+    const match = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+    const find = (filter, limit) => User.find(filter).select('name email role').sort({ name: 1 }).limit(limit).lean();
+
+    // ids = already-picked users, so their labels can be shown even when they don't match the query
+    const [picked, found] = await Promise.all([
+        ids.length ? find({ _id: { $in: ids } }, ids.length) : [],
+        find(match ? { $or: [{ name: match }, { email: match }] } : {}, LIMIT),
+    ]);
+    res.status(200).json({ users: found, picked });
+});
+
 // @desc    Warn a user
 // @route   POST /api/admin/users/:id/warn
 // @access  Private (Admin)
@@ -450,6 +469,7 @@ module.exports = {
     createPayout,
     getPayouts,
     getAllUsers,
+    searchUsers,
     warnUser,
     removeWarning,
     setMaxWarnings,

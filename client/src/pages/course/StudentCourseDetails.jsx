@@ -9,6 +9,14 @@ import StudentAnalytics from '../../components/course/StudentAnalytics';
 import ResourceManager from '../../components/course/ResourceManager';
 import AuthContext from '../../context/AuthContext';
 import { showSuccess, showError } from '../../utils/toast';
+import MultiSelectFilter from '../../components/ui/MultiSelectFilter';
+import { EMPTY_FILTER, IMPORTANCE_OPTIONS, isFilterActive, matchesFilter } from '../../utils/filters';
+
+// A lecture counts as its status ("not-started" when unset) plus "revision" when marked for revision
+const lectureFilterValues = (p) => {
+    const status = !p?.status || p.status === 'Not Started' ? 'not-started' : p.status;
+    return p?.markedForRevision ? [status, 'revision'] : [status];
+};
 
 const StudentCourseDetails = () => {
     const { id } = useParams();
@@ -35,8 +43,8 @@ const StudentCourseDetails = () => {
     const [expandedSections, setExpandedSections] = useState({});
 
     // Curriculum filters (student)
-    const [currStatus, setCurrStatus] = useState('all');
-    const [currImportance, setCurrImportance] = useState('all');
+    const [statusFilter, setStatusFilter] = useState(EMPTY_FILTER);
+    const [importanceFilter, setImportanceFilter] = useState(EMPTY_FILTER);
     const [lectureSearch, setLectureSearch] = useState('');
 
     // Shrink header on scroll (lock prevents layout-shift feedback loop)
@@ -534,58 +542,35 @@ const StudentCourseDetails = () => {
                     </div>
 
                     {/* Curriculum Filters */}
-                    <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto scrollbar-hide">
-                        {/* Status Group — dynamic from course.lectureStatuses */}
-                        <div className="flex items-center shrink-0">
-                            <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-600 mr-1">Status</span>
-                            {[
-                                { v: 'all', l: 'All' },
-                                { v: 'not-started', l: 'Not Started' },
-                                ...(course.lectureStatuses || []).filter(s => s.label !== 'Not Started').map(s => ({ v: s.label, l: s.label })),
-                                { v: 'revision', l: `Revision${revisionCount > 0 ? ` (${revisionCount})` : ''}` }
-                            ].map(f => (
-                                <button key={f.v} onClick={() => setCurrStatus(f.v)}
-                                    className={`px-3 py-2.5 text-[11px] sm:text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${currStatus === f.v
-                                        ? 'border-zinc-900 dark:border-white text-zinc-900 dark:text-white'
-                                        : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-600'}`}>
-                                    {f.l}
-                                </button>
-                            ))}
-                        </div>
-                        {/* Importance Group */}
-                        <div className="flex items-center shrink-0">
-                            <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-600 mr-1">Importance</span>
-                            {[{ v: 'all', l: 'All' }, { v: 'Very Important', l: 'Critical' }, { v: 'Important', l: 'Important' }, { v: 'Normal', l: 'Normal' }, { v: 'Optional', l: 'Optional' }].map(f => (
-                                <button key={f.v} onClick={() => setCurrImportance(f.v)}
-                                    className={`px-3 py-2.5 text-[11px] sm:text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${currImportance === f.v
-                                        ? 'border-zinc-900 dark:border-white text-zinc-900 dark:text-white'
-                                        : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-600'}`}>
-                                    {f.l}
-                                </button>
-                            ))}
-                        </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                        <MultiSelectFilter
+                            className="w-full sm:w-56"
+                            placeholder="All statuses"
+                            options={[
+                                { value: 'not-started', label: 'Not Started' },
+                                ...(course.lectureStatuses || []).filter(s => s.label !== 'Not Started').map(s => ({ value: s.label, label: s.label, color: s.color })),
+                                { value: 'revision', label: 'Revision', count: revisionCount },
+                            ]}
+                            value={statusFilter}
+                            onChange={setStatusFilter}
+                        />
+                        <MultiSelectFilter
+                            className="w-full sm:w-56"
+                            placeholder="All importance"
+                            options={IMPORTANCE_OPTIONS}
+                            value={importanceFilter}
+                            onChange={setImportanceFilter}
+                        />
                     </div>
 
                     <div className="space-y-4 sm:space-y-6">
                         {course.sections && course.sections.length > 0 ? (
                             course.sections.filter(section => section.isPublic).filter(section => {
                                 const visibleLectures = section.lectures ? section.lectures.filter(l => l.isPublic !== false) : [];
-                                // Status filter
-                                if (currStatus === 'not-started') {
-                                    const has = visibleLectures.some(l => !progressMap[l._id]?.status || progressMap[l._id]?.status === 'Not Started');
-                                    if (!has) return false;
-                                } else if (currStatus === 'revision') {
-                                    const has = visibleLectures.some(l => progressMap[l._id]?.markedForRevision);
-                                    if (!has) return false;
-                                } else if (currStatus !== 'all') {
-                                    const has = visibleLectures.some(l => progressMap[l._id]?.status === currStatus);
-                                    if (!has) return false;
-                                }
+                                // Status filter: section stays if any lecture matches
+                                if (isFilterActive(statusFilter) && !visibleLectures.some(l => matchesFilter(lectureFilterValues(progressMap[l._id]), statusFilter))) return false;
                                 // Importance filter — section-level only
-                                if (currImportance !== 'all') {
-                                    const secImp = section.importance || '';
-                                    if (secImp !== currImportance) return false;
-                                }
+                                if (isFilterActive(importanceFilter) && !matchesFilter(section.importance || '', importanceFilter)) return false;
                                 // Search filter
                                 if (lectureSearch.trim()) {
                                     const q = lectureSearch.trim().toLowerCase();

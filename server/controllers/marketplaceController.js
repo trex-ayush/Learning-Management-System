@@ -2,14 +2,13 @@ const asyncHandler = require('express-async-handler');
 const Course = require('../models/Course');
 const User = require('../models/User');
 const Review = require('../models/Review');
+const listFilter = require('../utils/listFilter');
 
 // @desc    Get all marketplace courses
 // @route   GET /api/marketplace
 // @access  Public
 const getMarketplaceCourses = asyncHandler(async (req, res) => {
     const {
-        category,
-        level,
         minPrice,
         maxPrice,
         minRating,
@@ -25,8 +24,10 @@ const getMarketplaceCourses = asyncHandler(async (req, res) => {
         isAdminBlocked: { $ne: true }
     };
 
-    if (category) filter.category = category;
-    if (level) filter.level = level;
+    const categoryCond = listFilter(req.query, 'category');
+    if (categoryCond) filter.category = categoryCond;
+    const levelCond = listFilter(req.query, 'level');
+    if (levelCond) filter.level = levelCond;
     if (minPrice || maxPrice) {
         filter.price = {};
         if (minPrice) filter.price.$gte = Number(minPrice);

@@ -6,6 +6,7 @@ import Pagination from '../../components/ui/Pagination';
 import ActivityFilters from '../../components/activity/ActivityFilters';
 import ActivityDetailDrawer from '../../components/activity/ActivityDetailDrawer';
 import { getActionIcon, getActionBadgeClass, getResourceLabel, ALL_ACTIONS_ADMIN } from '../../utils/activityUtils';
+import { EMPTY_FILTER, filterParams } from '../../utils/filters';
 
 const GlobalActivity = () => {
     const navigate = useNavigate();
@@ -20,13 +21,9 @@ const GlobalActivity = () => {
     // Filters
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [userFilter, setUserFilter] = useState('');
-    const [debouncedUser, setDebouncedUser] = useState('');
-    const [selectedActions, setSelectedActions] = useState([]);
-    const [actionDropdownOpen, setActionDropdownOpen] = useState(false);
-    const [actionSearch, setActionSearch] = useState('');
-    const [selectedMethod, setSelectedMethod] = useState('');
-    const [methodDropdownOpen, setMethodDropdownOpen] = useState(false);
+    const [userFilter, setUserFilter] = useState(EMPTY_FILTER);
+    const [actionFilter, setActionFilter] = useState(EMPTY_FILTER);
+    const [methodFilter, setMethodFilter] = useState(EMPTY_FILTER);
     const [datePreset, setDatePreset] = useState('all');
     const [dateFrom, setDateFrom] = useState('');
     const [dateTo, setDateTo] = useState('');
@@ -40,10 +37,12 @@ const GlobalActivity = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    useEffect(() => {
-        const timer = setTimeout(() => setDebouncedUser(userFilter), 500);
-        return () => clearTimeout(timer);
-    }, [userFilter]);
+    // User filter: the server searches by name or email and returns at most 20 users, shown as "Name (email)"
+    const loadUserOptions = async (q, picked) => {
+        const { data } = await api.get('/admin/users/search', { params: { q, ids: picked.join(',') } });
+        const toOption = (u) => ({ value: u._id, label: `${u.name} (${u.email})` });
+        return { options: data.users.map(toOption), picked: data.picked.map(toOption) };
+    };
 
     useEffect(() => {
         const fetchActivities = async () => {
@@ -53,9 +52,9 @@ const GlobalActivity = () => {
                 const params = {
                     page, limit,
                     search: debouncedSearch,
-                    action: selectedActions.length > 0 ? selectedActions.join(',') : '',
-                    user: debouncedUser,
-                    ...(selectedMethod && { method: selectedMethod }),
+                    ...filterParams('action', actionFilter),
+                    ...filterParams('userId', userFilter),
+                    ...filterParams('method', methodFilter),
                     ...(dateFrom && { dateFrom }),
                     ...(dateTo && { dateTo }),
                 };
@@ -70,11 +69,11 @@ const GlobalActivity = () => {
             }
         };
         fetchActivities();
-    }, [page, limit, debouncedSearch, selectedActions, debouncedUser, selectedMethod, dateFrom, dateTo]);
+    }, [page, limit, debouncedSearch, actionFilter, userFilter, methodFilter, dateFrom, dateTo]);
 
     const handleReset = () => {
-        setSearchTerm(''); setSelectedActions([]); setUserFilter('');
-        setSelectedMethod(''); setDatePreset('all'); setDateFrom(''); setDateTo(''); setPage(1);
+        setSearchTerm(''); setActionFilter(EMPTY_FILTER); setUserFilter(EMPTY_FILTER);
+        setMethodFilter(EMPTY_FILTER); setDatePreset('all'); setDateFrom(''); setDateTo(''); setPage(1);
     };
 
     return (
@@ -94,15 +93,12 @@ const GlobalActivity = () => {
             <div className="container mx-auto px-4 py-8">
                 <ActivityFilters
                     searchTerm={searchTerm} setSearchTerm={setSearchTerm}
-                    userFilter={userFilter} setUserFilter={setUserFilter}
-                    selectedActions={selectedActions} setSelectedActions={setSelectedActions}
-                    actionSearch={actionSearch} setActionSearch={setActionSearch}
-                    selectedMethod={selectedMethod} setSelectedMethod={setSelectedMethod}
+                    userFilter={userFilter} setUserFilter={setUserFilter} loadUserOptions={loadUserOptions}
+                    actionFilter={actionFilter} setActionFilter={setActionFilter}
+                    methodFilter={methodFilter} setMethodFilter={setMethodFilter}
                     datePreset={datePreset} setDatePreset={setDatePreset}
                     dateFrom={dateFrom} setDateFrom={setDateFrom}
                     dateTo={dateTo} setDateTo={setDateTo}
-                    actionDropdownOpen={actionDropdownOpen} setActionDropdownOpen={setActionDropdownOpen}
-                    methodDropdownOpen={methodDropdownOpen} setMethodDropdownOpen={setMethodDropdownOpen}
                     dateDropdownOpen={dateDropdownOpen} setDateDropdownOpen={setDateDropdownOpen}
                     onReset={handleReset} setPage={setPage}
                     actions={ALL_ACTIONS_ADMIN}

@@ -6,6 +6,7 @@ import Pagination from '../components/ui/Pagination';
 import ActivityFilters from '../components/activity/ActivityFilters';
 import ActivityDetailDrawer from '../components/activity/ActivityDetailDrawer';
 import { getActionIcon, getActionBadgeClass, getResourceLabel } from '../utils/activityUtils';
+import { EMPTY_FILTER, filterParams } from '../utils/filters';
 
 const MyActivity = () => {
     const navigate = useNavigate();
@@ -20,11 +21,8 @@ const MyActivity = () => {
     // Filters
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [selectedActions, setSelectedActions] = useState([]);
-    const [actionDropdownOpen, setActionDropdownOpen] = useState(false);
-    const [actionSearch, setActionSearch] = useState('');
-    const [selectedMethod, setSelectedMethod] = useState('');
-    const [methodDropdownOpen, setMethodDropdownOpen] = useState(false);
+    const [actionFilter, setActionFilter] = useState(EMPTY_FILTER);
+    const [methodFilter, setMethodFilter] = useState(EMPTY_FILTER);
     const [datePreset, setDatePreset] = useState('all');
     const [dateFrom, setDateFrom] = useState('');
     const [dateTo, setDateTo] = useState('');
@@ -46,8 +44,8 @@ const MyActivity = () => {
                 const params = {
                     page, limit,
                     search: debouncedSearch,
-                    action: selectedActions.length > 0 ? selectedActions.join(',') : '',
-                    ...(selectedMethod && { method: selectedMethod }),
+                    ...filterParams('action', actionFilter),
+                    ...filterParams('method', methodFilter),
                     ...(dateFrom && { dateFrom }),
                     ...(dateTo && { dateTo }),
                 };
@@ -62,10 +60,10 @@ const MyActivity = () => {
             }
         };
         fetchActivities();
-    }, [page, limit, debouncedSearch, selectedActions, selectedMethod, dateFrom, dateTo]);
+    }, [page, limit, debouncedSearch, actionFilter, methodFilter, dateFrom, dateTo]);
 
     const handleReset = () => {
-        setSearchTerm(''); setSelectedActions([]); setSelectedMethod('');
+        setSearchTerm(''); setActionFilter(EMPTY_FILTER); setMethodFilter(EMPTY_FILTER);
         setDatePreset('all'); setDateFrom(''); setDateTo(''); setPage(1);
     };
 
@@ -91,14 +89,11 @@ const MyActivity = () => {
             <div className="container mx-auto px-4 py-8">
                 <ActivityFilters
                     searchTerm={searchTerm} setSearchTerm={setSearchTerm}
-                    selectedActions={selectedActions} setSelectedActions={setSelectedActions}
-                    actionSearch={actionSearch} setActionSearch={setActionSearch}
-                    selectedMethod={selectedMethod} setSelectedMethod={setSelectedMethod}
+                    actionFilter={actionFilter} setActionFilter={setActionFilter}
+                    methodFilter={methodFilter} setMethodFilter={setMethodFilter}
                     datePreset={datePreset} setDatePreset={setDatePreset}
                     dateFrom={dateFrom} setDateFrom={setDateFrom}
                     dateTo={dateTo} setDateTo={setDateTo}
-                    actionDropdownOpen={actionDropdownOpen} setActionDropdownOpen={setActionDropdownOpen}
-                    methodDropdownOpen={methodDropdownOpen} setMethodDropdownOpen={setMethodDropdownOpen}
                     dateDropdownOpen={dateDropdownOpen} setDateDropdownOpen={setDateDropdownOpen}
                     onReset={handleReset} setPage={setPage}
                 />

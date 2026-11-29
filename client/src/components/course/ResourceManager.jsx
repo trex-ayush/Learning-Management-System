@@ -3,6 +3,8 @@ import LinkifiedText from '../ui/LinkifiedText';
 import api from '../../api/axios';
 import { FaUpload, FaTrash, FaDownload, FaFilePdf, FaImage, FaFileAlt, FaLink, FaToggleOn, FaToggleOff, FaTimes, FaCloudUploadAlt, FaUserGraduate, FaChalkboardTeacher, FaEye, FaPaperclip, FaBook, FaEdit } from 'react-icons/fa';
 import { showSuccess, showError } from '../../utils/toast';
+import MultiSelectFilter from '../ui/MultiSelectFilter';
+import { EMPTY_FILTER, matchesFilter } from '../../utils/filters';
 
 const FILE_TYPE_ICONS = {
     pdf: FaFilePdf,
@@ -26,6 +28,10 @@ const formatFileSize = (bytes) => {
 };
 
 const FILE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.ppt,.pptx,.txt,.csv,.xls,.xlsx';
+const UPLOADER_OPTIONS = [
+    { value: 'teacher', label: 'Teacher', icon: <FaChalkboardTeacher size={10} className="text-zinc-400" /> },
+    { value: 'student', label: 'Student', icon: <FaUserGraduate size={10} className="text-zinc-400" /> },
+];
 const PICKER_SELECT = 'px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500 transition cursor-pointer';
 
 // Course / section / lecture picker, shared by the add and edit forms
@@ -68,7 +74,7 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
     const [uploading, setUploading] = useState(false);
     const [allowStudentUploads, setAllowStudentUploads] = useState(false);
     const [showUploadForm, setShowUploadForm] = useState(false);
-    const [filter, setFilter] = useState('all'); // all, teacher, student
+    const [filter, setFilter] = useState(EMPTY_FILTER); // by uploader role
     const [isTeacherUser, setIsTeacherUser] = useState(false);
     const fileInputRef = useRef(null);
 
@@ -313,11 +319,7 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
 
     const canUpload = isTeacherUser || allowStudentUploads;
 
-    const filteredResources = resources.filter(r => {
-        if (filter === 'teacher') return r.uploaderRole === 'teacher';
-        if (filter === 'student') return r.uploaderRole === 'student';
-        return true;
-    });
+    const filteredResources = resources.filter(r => matchesFilter(r.uploaderRole, filter));
 
     // Get link label for a resource
     const getLinkLabel = (resource) => {
@@ -564,27 +566,15 @@ const ResourceManager = ({ courseId, isTeacher = false, userId = null, sections 
                 </form>
             )}
 
-            {/* Filter Tabs */}
+            {/* Uploader filter (only once students have uploaded something) */}
             {resources.some(r => r.uploaderRole === 'student') && (
-                <div className="flex gap-1 bg-zinc-100 dark:bg-zinc-800/50 rounded-lg p-1">
-                    {[
-                        { id: 'all', label: 'All' },
-                        { id: 'teacher', label: 'Teacher', icon: FaChalkboardTeacher },
-                        { id: 'student', label: 'Student', icon: FaUserGraduate },
-                    ].map(f => (
-                        <button
-                            key={f.id}
-                            onClick={() => setFilter(f.id)}
-                            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${filter === f.id
-                                ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-sm'
-                                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
-                                }`}
-                        >
-                            {f.icon && <f.icon size={10} />}
-                            {f.label}
-                        </button>
-                    ))}
-                </div>
+                <MultiSelectFilter
+                    className="w-full sm:w-56"
+                    placeholder="All uploaders"
+                    options={UPLOADER_OPTIONS}
+                    value={filter}
+                    onChange={setFilter}
+                />
             )}
 
             {/* Resource List */}

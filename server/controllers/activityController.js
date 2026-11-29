@@ -1,5 +1,6 @@
 const Activity = require('../models/Activity');
 const User = require('../models/User'); // Corrected path
+const listFilter = require('../utils/listFilter');
 
 // @desc    Get all activities (admin only)
 // @route   GET /api/activities
@@ -23,18 +24,11 @@ const getGlobalActivities = async (req, res) => {
             }
         }
 
-        // 2. HTTP Method Filter
-        if (req.query.method) {
-            const methods = req.query.method.split(',').map(m => m.trim().toUpperCase()).filter(Boolean);
-            if (methods.length === 1) query.method = methods[0];
-            else if (methods.length > 1) query.method = { $in: methods };
-        }
-
-        // 3. Action Filter (supports comma-separated multiple values)
-        if (req.query.action && req.query.action !== 'All') {
-            const actions = req.query.action.split(',').map(a => a.trim()).filter(Boolean);
-            query.action = actions.length === 1 ? actions[0] : { $in: actions };
-        }
+        // 2. HTTP method and action filters (include / exclude lists)
+        const methodCond = listFilter(req.query, 'method', (m) => m.toUpperCase());
+        if (methodCond) query.method = methodCond;
+        const actionCond = listFilter(req.query, 'action');
+        if (actionCond) query.action = actionCond;
 
         // 2. User Filter (Search by name or email)
         if (req.query.user) {
@@ -89,6 +83,15 @@ const getGlobalActivities = async (req, res) => {
             }
         }
 
+        // 4. Picked users by id (include / exclude); `student` is the legacy field
+        const idCond = listFilter(req.query, 'userId');
+        if (idCond) {
+            const conds = [];
+            if (idCond.$in) conds.push({ $or: [{ user: { $in: idCond.$in } }, { student: { $in: idCond.$in } }] });
+            if (idCond.$nin) conds.push({ user: { $nin: idCond.$nin } }, { student: { $nin: idCond.$nin } });
+            query.$and = [...(query.$and || []), ...conds];
+        }
+
         const activities = await Activity.find(query)
             .populate('user', 'name email role')
             .populate('student', 'name email role') // Fallback populate
@@ -134,15 +137,10 @@ const getMyActivities = async (req, res) => {
             }
         }
 
-        if (req.query.method) {
-            const methods = req.query.method.split(',').map(m => m.trim().toUpperCase()).filter(Boolean);
-            query.method = methods.length === 1 ? methods[0] : { $in: methods };
-        }
-
-        if (req.query.action && req.query.action !== 'All') {
-            const actions = req.query.action.split(',').map(a => a.trim()).filter(Boolean);
-            query.action = actions.length === 1 ? actions[0] : { $in: actions };
-        }
+        const methodCond = listFilter(req.query, 'method', (m) => m.toUpperCase());
+        if (methodCond) query.method = methodCond;
+        const actionCond = listFilter(req.query, 'action');
+        if (actionCond) query.action = { ...query.action, ...actionCond };
 
         if (req.query.search) {
             const searchRegex = new RegExp(req.query.search, 'i');

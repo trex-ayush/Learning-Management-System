@@ -12,6 +12,11 @@ import {
 import AuthContext from '../../context/AuthContext';
 import api from '../../api/axios';
 import { showSuccess, showError } from '../../utils/toast';
+import MultiSelectFilter from '../../components/ui/MultiSelectFilter';
+import { EMPTY_FILTER, matchesFilter } from '../../utils/filters';
+
+// blocked wins over warned; same rules as the old Warned/Blocked tabs
+const userStatus = (u) => (u.isBlocked ? 'blocked' : u.warnings?.length > 0 ? 'warned' : 'active');
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Shared helpers
@@ -197,7 +202,8 @@ const UsersTab = () => {
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
-    const [filter, setFilter] = useState('all');
+    const [roleFilter, setRoleFilter] = useState(EMPTY_FILTER);
+    const [statusFilter, setStatusFilter] = useState(EMPTY_FILTER);
     const [page, setPage] = useState(1);
 
     // Warn modal
@@ -219,7 +225,7 @@ const UsersTab = () => {
     useEffect(() => { fetchUsers(); }, []);
 
     // Reset to page 1 when search/filter changes
-    useEffect(() => { setPage(1); }, [search, filter]);
+    useEffect(() => { setPage(1); }, [search, roleFilter, statusFilter]);
 
     const fetchUsers = async () => {
         setLoading(true);
@@ -236,13 +242,7 @@ const UsersTab = () => {
     const filteredUsers = users.filter(u => {
         const q = search.toLowerCase();
         const matchSearch = u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
-        const matchFilter =
-            filter === 'all' ||
-            (filter === 'students' && u.role === 'student') ||
-            (filter === 'instructors' && u.role === 'instructor') ||
-            (filter === 'blocked' && u.isBlocked) ||
-            (filter === 'warned' && u.warnings?.length > 0 && !u.isBlocked);
-        return matchSearch && matchFilter;
+        return matchSearch && matchesFilter(u.role, roleFilter) && matchesFilter(userStatus(u), statusFilter);
     });
 
     const totalPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
@@ -314,12 +314,16 @@ const UsersTab = () => {
         } catch { showError('Failed to update'); }
     };
 
-    const filterOptions = [
-        { id: 'all', label: 'All', count: users.length },
-        { id: 'students', label: 'Students', count: users.filter(u => u.role === 'student').length },
-        { id: 'instructors', label: 'Instructors', count: users.filter(u => u.role === 'instructor').length },
-        { id: 'warned', label: 'Warned', count: users.filter(u => u.warnings?.length > 0 && !u.isBlocked).length },
-        { id: 'blocked', label: 'Blocked', count: users.filter(u => u.isBlocked).length },
+    const count = (fn) => users.filter(fn).length;
+    const roleOptions = [
+        { value: 'student', label: 'Student', count: count(u => u.role === 'student') },
+        { value: 'instructor', label: 'Instructor', count: count(u => u.role === 'instructor') },
+        { value: 'admin', label: 'Admin', count: count(u => u.role === 'admin') },
+    ];
+    const statusOptions = [
+        { value: 'active', label: 'Active', color: '#10b981', count: count(u => userStatus(u) === 'active') },
+        { value: 'warned', label: 'Warned', color: '#f59e0b', count: count(u => userStatus(u) === 'warned') },
+        { value: 'blocked', label: 'Blocked', color: '#ef4444', count: count(u => userStatus(u) === 'blocked') },
     ];
 
     if (loading) return <div className="text-center py-20 text-zinc-500 dark:text-zinc-400">Loading users…</div>;
@@ -338,29 +342,8 @@ const UsersTab = () => {
                         className="w-full pl-8 pr-4 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                 </div>
-                <div className="flex gap-1.5 flex-wrap">
-                    {filterOptions.map(f => {
-                        const isActive = filter === f.id;
-                        const accentMap = { blocked: 'bg-red-500 border-red-500', warned: 'bg-amber-500 border-amber-500' };
-                        const accent = accentMap[f.id] || 'bg-blue-500 border-blue-500';
-                        return (
-                            <button
-                                key={f.id}
-                                onClick={() => setFilter(f.id)}
-                                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition ${
-                                    isActive
-                                        ? `${accent} text-white shadow-sm`
-                                        : 'bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-600'
-                                }`}
-                            >
-                                {f.label}
-                                <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${isActive ? 'bg-white/25' : 'bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400'}`}>
-                                    {f.count}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
+                <MultiSelectFilter className="w-full sm:w-48" placeholder="All roles" options={roleOptions} value={roleFilter} onChange={setRoleFilter} />
+                <MultiSelectFilter className="w-full sm:w-48" placeholder="All statuses" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
             </div>
 
             {/* Summary bar */}

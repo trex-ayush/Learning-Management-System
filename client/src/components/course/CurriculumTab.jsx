@@ -3,6 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { FaEye, FaEyeSlash, FaEdit, FaTrash, FaChevronDown, FaBook, FaClipboardList, FaSearch, FaUserGraduate, FaCheckCircle, FaPlayCircle, FaClock, FaTimes, FaFilter, FaBell } from 'react-icons/fa';
 import api from '../../api/axios';
 import { showSuccess, showError } from '../../utils/toast';
+import MultiSelectFilter from '../ui/MultiSelectFilter';
+import { EMPTY_FILTER, IMPORTANCE_OPTIONS, isFilterActive, matchesFilter } from '../../utils/filters';
+
+const VISIBILITY_OPTIONS = [
+    { value: 'public', label: 'Public', color: '#10b981' },
+    { value: 'hidden', label: 'Hidden', color: '#a1a1aa' },
+];
 
 const CurriculumTab = ({
     courseId,
@@ -40,8 +47,8 @@ const CurriculumTab = ({
     const navigate = useNavigate();
 
     // Curriculum filters
-    const [currVisibility, setCurrVisibility] = useState('all');
-    const [currImportance, setCurrImportance] = useState('all');
+    const [visibilityFilter, setVisibilityFilter] = useState(EMPTY_FILTER);
+    const [importanceFilter, setImportanceFilter] = useState(EMPTY_FILTER);
     const [lectureSearch, setLectureSearch] = useState('');
 
     // Student selector state
@@ -245,31 +252,9 @@ const CurriculumTab = ({
             </div>
 
             {/* Curriculum Filters */}
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto scrollbar-hide">
-                {/* Visibility Group — Left */}
-                <div className="flex items-center shrink-0">
-                    <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-600 mr-1">Visibility</span>
-                    {[{ v: 'all', l: 'All' }, { v: 'public', l: 'Public' }, { v: 'hidden', l: 'Hidden' }].map(f => (
-                        <button key={f.v} onClick={() => setCurrVisibility(f.v)}
-                            className={`px-3 py-2.5 text-[11px] sm:text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${currVisibility === f.v
-                                ? 'border-zinc-900 dark:border-white text-zinc-900 dark:text-white'
-                                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-600'}`}>
-                            {f.l}
-                        </button>
-                    ))}
-                </div>
-                {/* Importance Group */}
-                <div className="flex items-center shrink-0">
-                    <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-600 mr-1">Importance</span>
-                    {[{ v: 'all', l: 'All' }, { v: 'Very Important', l: 'Critical' }, { v: 'Important', l: 'Important' }, { v: 'Normal', l: 'Normal' }, { v: 'Optional', l: 'Optional' }].map(f => (
-                        <button key={f.v} onClick={() => setCurrImportance(f.v)}
-                            className={`px-3 py-2.5 text-[11px] sm:text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${currImportance === f.v
-                                ? 'border-zinc-900 dark:border-white text-zinc-900 dark:text-white'
-                                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-600'}`}>
-                            {f.l}
-                        </button>
-                    ))}
-                </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+                <MultiSelectFilter className="w-full sm:w-56" placeholder="All visibility" options={VISIBILITY_OPTIONS} value={visibilityFilter} onChange={setVisibilityFilter} />
+                <MultiSelectFilter className="w-full sm:w-56" placeholder="All importance" options={IMPORTANCE_OPTIONS} value={importanceFilter} onChange={setImportanceFilter} />
             </div>
 
             {/* Sections List */}
@@ -277,12 +262,8 @@ const CurriculumTab = ({
                 {course.sections && course.sections.length > 0 ? (
                     course.sections
                     .filter(section => {
-                        if (currVisibility === 'public' && !section.isPublic) return false;
-                        if (currVisibility === 'hidden' && section.isPublic) return false;
-                        if (currImportance !== 'all') {
-                            const secImp = section.importance || '';
-                            if (secImp !== currImportance) return false;
-                        }
+                        if (!matchesFilter(section.isPublic ? 'public' : 'hidden', visibilityFilter)) return false;
+                        if (isFilterActive(importanceFilter) && !matchesFilter(section.importance || '', importanceFilter)) return false;
                         if (lectureSearch.trim()) {
                             const q = lectureSearch.trim().toLowerCase();
                             const titleMatch = section.title.toLowerCase().includes(q);
