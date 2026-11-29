@@ -21,6 +21,7 @@ const CourseSettings = ({ isEmbedded = false }) => {
         status: 'Draft',
         lectureStatuses: [],
         completedStatus: 'Completed',
+        autoCompletePercent: 90,
         allowPeerProgress: false,
         // Marketplace fields
         isMarketplace: false,
@@ -81,6 +82,7 @@ const CourseSettings = ({ isEmbedded = false }) => {
                         { label: 'Completed', color: '#10b981' }
                     ],
                 completedStatus: res.data.completedStatus || 'Completed',
+                autoCompletePercent: res.data.autoCompletePercent ?? 90,
                 allowPeerProgress: res.data.allowPeerProgress || false,
                 isMarketplace: res.data.isMarketplace || false,
                 price: res.data.price || 0,
@@ -579,6 +581,27 @@ const CourseSettings = ({ isEmbedded = false }) => {
                                                 <FaExclamationTriangle /> Status "{formData.completedStatus}" no longer exists
                                             </p>
                                         )}
+                                    </div>
+                                </div>
+
+                                {/* Auto-complete */}
+                                <div className="space-y-3">
+                                    <label htmlFor="autoCompletePercent" className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">Auto-complete lectures</label>
+                                    <p className="text-xs text-zinc-500 mb-2">
+                                        Mark a lecture as "{formData.completedStatus || 'Completed'}" once a student has watched this much of its video. Set 0 to turn it off.
+                                    </p>
+                                    <div className="relative max-w-[160px]">
+                                        <input
+                                            id="autoCompletePercent"
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            step={1}
+                                            value={formData.autoCompletePercent}
+                                            onChange={(e) => setFormData({ ...formData, autoCompletePercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                                            className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg pl-4 pr-9 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none transition"
+                                        />
+                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-zinc-400 pointer-events-none">%</span>
                                     </div>
                                 </div>
 

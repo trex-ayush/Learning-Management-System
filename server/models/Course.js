@@ -29,6 +29,13 @@ const courseSchema = new mongoose.Schema({
         type: String,
         default: 'Completed'
     },
+    // Watched % that auto-marks a lecture complete; 0 turns it off
+    autoCompletePercent: {
+        type: Number,
+        default: 90,
+        min: 0,
+        max: 100
+    },
     user: {
         type: mongoose.Schema.Types.ObjectId,
         required: true,

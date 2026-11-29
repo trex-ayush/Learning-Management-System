@@ -14,6 +14,7 @@ const {
     getEnrolledCourses,
     getCreatedCourses,
     updateLectureProgress,
+    saveLecturePosition,
     toggleLectureRevision,
     getStudentActivity,
     getCourseProgresses,
@@ -65,6 +66,7 @@ router.post('/', protect, createCourseLimiter, createCourse);
 
 // Lecture routes (before :id routes to avoid conflicts)
 router.put('/lectures/:id/progress', protect, updateLectureProgress);
+router.put('/lectures/:id/position', protect, saveLecturePosition);
 router.put('/lectures/:id/toggle-revision', protect, toggleLectureRevision);
 router.post('/lectures/:id/comments', protect, addComment);
 router.get('/lectures/:id/comments', protect, getLectureComments);

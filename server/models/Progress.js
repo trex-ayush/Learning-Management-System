@@ -31,6 +31,11 @@ const progressSchema = new mongoose.Schema({
         markedForRevision: {
             type: Boolean,
             default: false
+        },
+        // Seconds watched, to resume the video where the student left off
+        position: {
+            type: Number,
+            default: 0
         }
     }]
 }, {

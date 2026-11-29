@@ -7,25 +7,15 @@ import AuthContext from '../../context/AuthContext';
 import { FaPlayCircle, FaChevronDown, FaChevronUp, FaArrowLeft, FaClock, FaBars, FaTimes, FaStepBackward, FaStepForward, FaStickyNote, FaSave, FaLock, FaUserGraduate, FaCheckCircle, FaSearch, FaBookmark, FaRegBookmark, FaFolderOpen, FaDownload, FaFilePdf, FaImage, FaFileAlt, FaLink as FaLinkIcon, FaEye, FaBookOpen } from 'react-icons/fa';
 import StatusSelector from '../../components/ui/StatusSelector';
 import LectureSidebarItem from '../../components/course/LectureSidebarItem';
-import TelegramVideo, { isTelegramVideo } from '../../components/course/TelegramVideo';
+import { isTelegramVideo } from '../../components/course/TelegramVideo';
+import LectureVideo from '../../components/course/LecturePlayer';
+import { formatTime, isYouTubeVideo } from '../../utils/video';
 import Pagination from '../../components/ui/Pagination';
 import { showSuccess, showError, showWarning } from '../../utils/toast';
 
-const getYouTubeEmbedUrl = (url) => {
-    try {
-        const parsed = new URL(url);
-        let videoId = null;
-        if (parsed.hostname === 'youtu.be') {
-            videoId = parsed.pathname.slice(1);
-        } else {
-            videoId = parsed.searchParams.get('v');
-        }
-        if (!videoId) return null;
-        return `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&iv_load_policy=3`;
-    } catch {
-        return null;
-    }
-};
+// "[1:02:05]" -> 3725
+const NOTE_STAMP = /\[(?:\d{1,2}:)?\d{1,2}:\d{2}\]/g;
+const stampToSeconds = (stamp) => stamp.slice(1, -1).split(':').reduce((acc, v) => acc * 60 + Number(v), 0);
 
 const CourseView = () => {
     const { id, lectureId } = useParams(); // Get lectureId from URL
@@ -72,6 +62,13 @@ const CourseView = () => {
     const [peerProgressData, setPeerProgressData] = useState(null);
     const [peerProgressLoading, setPeerProgressLoading] = useState(false);
     const peerSelectorRef = useRef(null);
+
+    // Player
+    const [theatre, setTheatre] = useState(false);
+    const [autoPlayNext, setAutoPlayNext] = useState(false);
+    const playerRef = useRef(null);
+    const playerBoxRef = useRef(null);
+    const notesRef = useRef(null);
 
     // Navigation Helpers
     const getFlattenedLectures = () => {
@@ -153,7 +150,8 @@ const CourseView = () => {
                                 status: item.status,
                                 notes: item.notes,
                                 completedAt: item.completedAt,
-                                markedForRevision: item.markedForRevision || false
+                                markedForRevision: item.markedForRevision || false,
+                                position: item.position || 0
                             };
                         });
                     }
@@ -193,8 +191,9 @@ const CourseView = () => {
         }
     }, [selectedLecture?._id]);
 
-    const handleSelectLecture = (lecture) => {
+    const handleSelectLecture = (lecture, { autoPlay = false } = {}) => {
         setSelectedLecture(lecture);
+        setAutoPlayNext(autoPlay);
         setCurrentPage(1);
         fetchComments(lecture._id);
         navigate(`/course/${id}/lecture/${lecture._id}`, { replace: true });
@@ -364,7 +363,7 @@ const CourseView = () => {
         }
     };
 
-    const handleUpdateProgress = async (newStatus, targetLectureId) => {
+    const handleUpdateProgress = async (newStatus, targetLectureId, successMessage = 'Progress saved') => {
         const lecId = targetLectureId || selectedLecture?._id;
         if (!lecId) return;
         if (!isEnrolled) {
@@ -378,13 +377,61 @@ const CourseView = () => {
 
             setProgressMap(prev => ({
                 ...prev,
-                [lecId]: { status: newStatus, notes: existingNotes }
+                [lecId]: { ...prev[lecId], status: newStatus, notes: existingNotes }
             }));
-            showSuccess('Progress saved');
+            showSuccess(successMessage);
         } catch (err) {
             console.error("Failed to update progress", err);
             showError('Failed to save progress');
         }
+    };
+
+    // keepalive so the last position still saves when the tab closes
+    const savePosition = (lecId, seconds) => {
+        if (!isEnrolled) return;
+        const position = Math.floor(seconds);
+        setProgressMap(prev => ({ ...prev, [lecId]: { ...prev[lecId], position } }));
+        fetch(`${api.defaults.baseURL}/courses/lectures/${lecId}/position`, {
+            method: 'PUT',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+            body: JSON.stringify({ position }),
+        }).catch(() => {});
+    };
+
+    // Watched past the course's auto-complete %: advance statuses that come before the completed one
+    const handleAutoComplete = (lecId) => {
+        if (!isEnrolled || !course) return;
+        const labels = (course.lectureStatuses || []).map(s => s.label);
+        const done = course.completedStatus || 'Completed';
+        const doneIdx = labels.indexOf(done);
+        const current = progressMap[lecId]?.status;
+        if (doneIdx === -1 || current === done) return;
+        if (current && labels.indexOf(current) > doneIdx) return;
+        handleUpdateProgress(done, lecId, `Marked as ${done}`);
+    };
+
+    const handleAddNoteAt = (seconds) => {
+        const stamp = `[${formatTime(seconds)}] `;
+        setNotes(prev => (prev && !prev.endsWith('\n') ? `${prev}\n` : prev) + stamp);
+        setActiveTab('notes');
+        setTimeout(() => {
+            const el = notesRef.current;
+            if (!el) return;
+            el.focus();
+            el.setSelectionRange(el.value.length, el.value.length);
+        }, 50);
+    };
+
+    const handleJumpToStamp = (stamp) => {
+        playerRef.current?.seek(stampToSeconds(stamp));
+        playerBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    const toggleTheatre = () => {
+        const next = !theatre;
+        setTheatre(next);
+        setIsSidebarVisible(!next);
     };
 
     const handleToggleRevision = async () => {
@@ -485,6 +532,13 @@ const CourseView = () => {
 
     // Check access
     const hasAccess = isEnrolled || (user && user.role === 'admin') || (course && user && course.user === user._id) || (selectedLecture && selectedLecture.isPreview);
+
+    const playable = isTelegramVideo(selectedLecture?.resourceUrl) || isYouTubeVideo(selectedLecture?.resourceUrl);
+    const playerBoxStyle = { aspectRatio: '16/9', maxHeight: theatre ? '85vh' : '65vh' };
+    const flatLectures = getFlattenedLectures();
+    const currentLectureIndex = flatLectures.findIndex(l => l._id === selectedLecture?._id);
+    const nextLecture = currentLectureIndex > -1 ? flatLectures[currentLectureIndex + 1] || null : null;
+    const noteStamps = [...new Set(notes.match(NOTE_STAMP) || [])];
 
 
     return (
@@ -876,28 +930,36 @@ const CourseView = () => {
                         <div className="w-full max-w-[1800px] mx-auto">
 
                             {/* Video Player - Full Width */}
-                            <div className="bg-black w-full" style={{ aspectRatio: '16/9', maxHeight: '65vh' }}>
+                            {hasAccess && playable ? (
+                                <div ref={playerBoxRef}>
+                                    <LectureVideo
+                                        key={selectedLecture._id}
+                                        lecture={selectedLecture}
+                                        boxStyle={playerBoxStyle}
+                                        autoPlay={autoPlayNext}
+                                        startAt={progressMap[selectedLecture._id]?.position || 0}
+                                        completePercent={isEnrolled ? (course?.autoCompletePercent ?? 90) : 0}
+                                        controlRef={playerRef}
+                                        onSavePosition={(t) => savePosition(selectedLecture._id, t)}
+                                        onReachComplete={() => handleAutoComplete(selectedLecture._id)}
+                                        next={nextLecture}
+                                        onNext={() => nextLecture && handleSelectLecture(nextLecture, { autoPlay: true })}
+                                        onAddNote={user ? handleAddNoteAt : undefined}
+                                        theatre={theatre}
+                                        onToggleTheatre={toggleTheatre}
+                                    />
+                                </div>
+                            ) : (
+                            <div className="bg-black w-full" style={playerBoxStyle}>
                                 <div className="w-full h-full relative">
                                     {hasAccess ? (
                                         selectedLecture.resourceUrl ? (
-                                            isTelegramVideo(selectedLecture.resourceUrl) ? (
-                                                <TelegramVideo lectureId={selectedLecture._id} url={selectedLecture.resourceUrl} />
-                                            ) : selectedLecture.resourceUrl.includes('youtube') || selectedLecture.resourceUrl.includes('youtu.be') ? (
-                                                <iframe
-                                                    src={getYouTubeEmbedUrl(selectedLecture.resourceUrl)}
-                                                    className="w-full h-full"
-                                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                                    allowFullScreen
-                                                    title="Video"
-                                                ></iframe>
-                                            ) : (
                                                 <div className="absolute inset-0 flex items-center justify-center bg-zinc-900">
                                                     <a href={selectedLecture.resourceUrl} target="_blank" rel="noreferrer" className="text-white hover:text-blue-400 flex flex-col items-center gap-3 transition-colors p-4">
                                                         <FaPlayCircle className="text-5xl" />
                                                         <span className="text-base font-medium text-center">Open external resource</span>
                                                     </a>
                                                 </div>
-                                            )
                                         ) : (
                                             <div className="absolute inset-0 flex items-center justify-center bg-zinc-900 text-zinc-500 flex-col p-4">
                                                 <FaBookOpen className="text-3xl mb-3 text-zinc-600" />
@@ -926,6 +988,7 @@ const CourseView = () => {
                                     )}
                                 </div>
                             </div>
+                            )}
 
                             {/* Lecture Info Bar */}
                             <div className="px-4 sm:px-6 lg:px-4 py-3 sm:py-4 border-b border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-950">
@@ -1156,11 +1219,28 @@ const CourseView = () => {
                                             </div>
                                             {/* Textarea */}
                                             <textarea
+                                                ref={notesRef}
                                                 className="w-full min-h-[300px] bg-white dark:bg-zinc-900/50 p-5 text-sm text-zinc-700 dark:text-zinc-300 focus:outline-none resize-y placeholder:text-zinc-300 dark:placeholder:text-zinc-600 leading-7"
                                                 placeholder={`Jot down notes for this lecture…\n\n• Key concepts\n• Timestamps e.g. [2:30]\n• Questions to revisit`}
                                                 value={notes}
                                                 onChange={(e) => setNotes(e.target.value)}
                                             />
+                                            {/* Timestamps in the notes jump the video there */}
+                                            {playable && noteStamps.length > 0 && (
+                                                <div className="flex flex-wrap items-center gap-1.5 px-5 py-3 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30">
+                                                    <span className="text-[11px] text-zinc-400 mr-1">Jump to</span>
+                                                    {noteStamps.map(stamp => (
+                                                        <button
+                                                            key={stamp}
+                                                            type="button"
+                                                            onClick={() => handleJumpToStamp(stamp)}
+                                                            className="text-[11px] font-medium px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20 transition"
+                                                        >
+                                                            {stamp.slice(1, -1)}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 )}

@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import api from '../../api/axios';
 
 export const isTelegramVideo = (url) => /t\.me\/c\/\d+\/\d+/.test(url || '');
 
-// Plays a lecture from the private Telegram channel straight in the browser
-const TelegramVideo = ({ lectureId, url }) => {
+// Resolves a playable src for a private Telegram lecture; bytes stream straight from Telegram to the browser
+export const useTelegramSource = (lectureId, enabled) => {
     const [src, setSrc] = useState('');
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
+        if (!enabled) return undefined;
         let cancelled = false;
         setSrc('');
         setError('');
@@ -23,35 +24,8 @@ const TelegramVideo = ({ lectureId, url }) => {
             if (!cancelled) setSrc(videoSrc);
         })().catch(() => !cancelled && setError('Could not load this video'));
         return () => { cancelled = true; };
-    }, [lectureId, attempt]);
+    }, [lectureId, attempt, enabled]);
 
-    if (error || !src) {
-        return (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-900 text-zinc-400 text-sm">
-                <span>{error || 'Connecting to Telegram...'}</span>
-                {error && (
-                    <div className="flex items-center gap-4">
-                        <button type="button" onClick={() => setAttempt((a) => a + 1)} className="text-white font-medium hover:text-zinc-200">
-                            Try again
-                        </button>
-                        <a href={url} target="_blank" rel="noreferrer" className="text-blue-400 hover:text-blue-300 font-medium">
-                            Open in Telegram
-                        </a>
-                    </div>
-                )}
-            </div>
-        );
-    }
-    return (
-        <video
-            key={src}
-            src={src}
-            controls
-            preload="metadata"
-            onError={() => setError('Could not load this video')}
-            className="w-full h-full bg-black"
-        />
-    );
+    const retry = useCallback(() => setAttempt((a) => a + 1), []);
+    return { src, error, retry };
 };
-
-export default TelegramVideo;

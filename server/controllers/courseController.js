@@ -50,6 +50,7 @@ const updateCourse = asyncHandler(async (req, res) => {
     course.status = status || course.status;
     course.lectureStatuses = lectureStatuses !== undefined ? lectureStatuses : course.lectureStatuses;
     course.completedStatus = req.body.completedStatus || course.completedStatus;
+    if (req.body.autoCompletePercent !== undefined) course.autoCompletePercent = req.body.autoCompletePercent;
 
     // Marketplace fields
     if (req.body.isMarketplace !== undefined) course.isMarketplace = req.body.isMarketplace;
@@ -513,6 +514,33 @@ const assertLectureAccess = async (req, res, lecture) => {
         }
     }
 };
+
+// @desc    Save where the student is in a lecture video (resume point); not an activity
+// @route   PUT /api/courses/lectures/:id/position
+// @access  Private
+const saveLecturePosition = asyncHandler(async (req, res) => {
+    res.locals.activity = { skip: true }; // sent every ~30s while watching
+    const position = Math.max(0, Math.floor(Number(req.body.position) || 0));
+    const lecture = await Lecture.findById(req.params.id).select('course');
+    if (!lecture) {
+        res.status(404);
+        throw new Error('Lecture not found');
+    }
+
+    const filter = { student: req.user.id, course: lecture.course };
+    const updated = await Progress.updateOne(
+        { ...filter, 'completedLectures.lecture': lecture._id },
+        { $set: { 'completedLectures.$.position': position } }
+    );
+    if (!updated.matchedCount) {
+        const added = await Progress.updateOne(filter, { $push: { completedLectures: { lecture: lecture._id, position } } });
+        if (!added.matchedCount) {
+            res.status(404);
+            throw new Error('Not enrolled in this course');
+        }
+    }
+    res.status(200).json({ position });
+});
 
 // @desc    Update lecture progress
 // @route   PUT /api/courses/lectures/:id/progress
@@ -1822,6 +1850,7 @@ module.exports = {
     getEnrolledCourses,
     getCreatedCourses,
     updateLectureProgress,
+    saveLecturePosition,
     toggleLectureRevision,
     getStudentActivity,
     getCourseProgresses,
